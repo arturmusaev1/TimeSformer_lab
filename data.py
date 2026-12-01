@@ -1,0 +1,119 @@
+"""Group-aware UCF101 splits and chronological video sampling."""
+
+import math
+import random
+import re
+from dataclasses import dataclass
+from pathlib import Path
+
+import cv2
+import numpy as np
+from torch.utils.data import Dataset
+
+
+@dataclass(frozen=True)
+class Video:
+    relative_path: str
+    label: int
+    group: int
+
+
+def read_official_list(path, labels):
+    videos = []
+    for line in path.read_text().splitlines():
+        if not line.strip():
+            continue
+        relative_path = line.split()[0]
+        action, filename = relative_path.split("/")
+        if action not in labels:
+            continue
+        match = re.fullmatch(rf"v_{re.escape(action)}_g(\d+)_c\d+\.avi", filename)
+        if match is None:
+            raise ValueError(f"Unexpected UCF101 filename: {relative_path}")
+        videos.append(Video(relative_path, labels[action], int(match[1])))
+    return videos
+
+
+def make_splits(root, lists, classes, fold, val_fraction, seed):
+    labels = {name: index for index, name in enumerate(classes)}
+    official_train = read_official_list(lists / f"trainlist{fold:02}.txt", labels)
+    test = read_official_list(lists / f"testlist{fold:02}.txt", labels)
+    rng = random.Random(seed)
+    validation_groups = set()
+    for name, label in labels.items():
+        groups = sorted({video.group for video in official_train if video.label == label})
+        if len(groups) < 2 or not any(video.label == label for video in test):
+            raise ValueError(f"{name} needs at least two training groups and test videos")
+        rng.shuffle(groups)
+        count = min(len(groups) - 1, max(1, math.floor(len(groups) * val_fraction + 0.5)))
+        validation_groups.update((label, group) for group in groups[:count])
+
+    splits = {"train": [], "validation": [], "test": test}
+    for video in official_train:
+        split = "validation" if (video.label, video.group) in validation_groups else "train"
+        splits[split].append(video)
+
+    paths = set()
+    groups = set()
+    for videos in splits.values():
+        split_paths = {(root / video.relative_path).resolve(strict=True) for video in videos}
+        split_groups = {(video.label, video.group) for video in videos}
+        if len(split_paths) != len(videos) or paths & split_paths or groups & split_groups:
+            raise ValueError("Duplicate video or group overlap in UCF101 splits")
+        paths.update(split_paths)
+        groups.update(split_groups)
+        videos.sort(key=lambda video: video.relative_path)
+    return splits
+
+
+def sample_indices(video_length, num_frames):
+    return np.rint(np.linspace(0, video_length - 1, num_frames)).astype(int)
+
+
+def decode_frames(path, num_frames):
+    capture = cv2.VideoCapture(str(path))
+    try:
+        if not capture.isOpened():
+            raise ValueError(f"Cannot open video: {path}")
+        length = int(capture.get(cv2.CAP_PROP_FRAME_COUNT))
+        if length <= 0:
+            while capture.grab():
+                length += 1
+            if length == 0:
+                raise ValueError(f"No decodable frames: {path}")
+            capture.release()
+            capture = cv2.VideoCapture(str(path))
+
+        frames = []
+        current_index = -1
+        for index in sample_indices(length, num_frames):
+            if index != current_index:
+                while current_index < index:
+                    if not capture.grab():
+                        raise ValueError(f"Cannot reach frame {index}: {path}")
+                    current_index += 1
+                ok, frame = capture.retrieve()
+                if not ok:
+                    raise ValueError(f"Cannot decode frame {index}: {path}")
+                rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+            frames.append(rgb)
+        return frames
+    finally:
+        capture.release()
+
+
+class UCF101Clips(Dataset):
+    def __init__(self, root: Path, videos, processor, num_frames):
+        self.root = root
+        self.videos = videos
+        self.processor = processor
+        self.num_frames = num_frames
+
+    def __len__(self):
+        return len(self.videos)
+
+    def __getitem__(self, index):
+        video = self.videos[index]
+        frames = decode_frames(self.root / video.relative_path, self.num_frames)
+        pixel_values = self.processor(frames, return_tensors="pt")["pixel_values"][0]
+        return pixel_values, video.label
