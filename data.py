@@ -1,5 +1,6 @@
 """Group-aware UCF101 splits and chronological video sampling."""
 
+import hashlib
 import math
 import random
 import re
@@ -63,7 +64,33 @@ def make_splits(root, lists, classes, fold, val_fraction, seed):
         paths.update(split_paths)
         groups.update(split_groups)
         videos.sort(key=lambda video: video.relative_path)
-    return splits
+    kept = {}
+    exclusions = []
+    for split in ("test", "validation", "train"):
+        retained = []
+        for video in splits[split]:
+            checksum = hashlib.sha256()
+            with (root / video.relative_path).open("rb") as file:
+                for block in iter(lambda: file.read(1024 * 1024), b""):
+                    checksum.update(block)
+            digest = checksum.hexdigest()
+            other_split, other_path = kept.setdefault(
+                digest, (split, video.relative_path)
+            )
+            if other_split != split:
+                exclusions.append({
+                    "split": split,
+                    "relative_path": video.relative_path,
+                    "retained_split": other_split,
+                    "retained_path": other_path,
+                    "sha256": digest,
+                })
+            else:
+                retained.append(video)
+        if {video.label for video in retained} != set(labels.values()):
+            raise ValueError(f"{split} lost a class after removing duplicate files")
+        splits[split] = retained
+    return splits, exclusions
 
 
 def sample_indices(video_length, num_frames):

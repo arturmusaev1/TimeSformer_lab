@@ -172,13 +172,14 @@ def main():
     if device.type == "cuda" and not torch.cuda.is_available():
         raise RuntimeError("The requested CUDA device is unavailable")
 
-    splits = make_splits(
+    splits, excluded_duplicates = make_splits(
         args.data_root, args.split_dir, args.classes, args.fold, args.val_fraction, args.split_seed
     )
     args.output.mkdir(parents=True, exist_ok=False)
     write_json(args.output / "splits.json", {
         split: [asdict(video) for video in videos] for split, videos in splits.items()
     })
+    write_json(args.output / "excluded_duplicates.json", excluded_duplicates)
 
     # Load the whole Kinetics checkpoint before replacing its task-specific head.
     model = TimesformerForVideoClassification.from_pretrained(CHECKPOINT)
@@ -223,6 +224,7 @@ def main():
             "deterministic_algorithms": torch.are_deterministic_algorithms_enabled(),
         },
         "split_sizes": {name: len(videos) for name, videos in splits.items()},
+        "cross_split_duplicates_excluded": len(excluded_duplicates),
         "checkpoint_selection": "highest validation macro-F1, then accuracy, then earliest epoch",
         "stages": {},
     }

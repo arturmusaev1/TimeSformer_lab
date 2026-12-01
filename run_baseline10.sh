@@ -8,8 +8,8 @@ fi
 
 repo_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 classes=(
-    Archery Biking Diving PlayingGuitar Swing
-    CliffDiving PlayingCello PlayingViolin Basketball BasketballDunk
+    ApplyLipstick Billiards Nunchucks Rowing TableTennisShot
+    PlayingDaf PlayingDhol PlayingSitar PlayingTabla YoYo
 )
 exec "$repo_dir/run_training.sh" --three-seeds "$@" \
     --head-epochs 10 --finetune-epochs 15 --classes "${classes[@]}"
