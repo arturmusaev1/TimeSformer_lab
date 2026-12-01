@@ -70,27 +70,23 @@ def sample_indices(video_length, num_frames):
     return np.rint(np.linspace(0, video_length - 1, num_frames)).astype(int)
 
 
-def decode_frames(path, num_frames):
+def read_sample(path, num_frames, video_length=None):
     capture = cv2.VideoCapture(str(path))
     try:
         if not capture.isOpened():
             raise ValueError(f"Cannot open video: {path}")
-        length = int(capture.get(cv2.CAP_PROP_FRAME_COUNT))
-        if length <= 0:
-            while capture.grab():
-                length += 1
-            if length == 0:
-                raise ValueError(f"No decodable frames: {path}")
-            capture.release()
-            capture = cv2.VideoCapture(str(path))
+        if video_length is None:
+            video_length = int(capture.get(cv2.CAP_PROP_FRAME_COUNT))
+        if video_length <= 0:
+            return None
 
         frames = []
         current_index = -1
-        for index in sample_indices(length, num_frames):
+        for index in sample_indices(video_length, num_frames):
             if index != current_index:
                 while current_index < index:
                     if not capture.grab():
-                        raise ValueError(f"Cannot reach frame {index}: {path}")
+                        return None
                     current_index += 1
                 ok, frame = capture.retrieve()
                 if not ok:
@@ -100,6 +96,26 @@ def decode_frames(path, num_frames):
         return frames
     finally:
         capture.release()
+
+
+def decode_frames(path, num_frames):
+    frames = read_sample(path, num_frames)
+    if frames is not None:
+        return frames
+
+    # Some AVI headers overstate the number of frames. Count the readable
+    # frames and apply the same sampling rule to the actual video length.
+    capture = cv2.VideoCapture(str(path))
+    try:
+        count = 0
+        while capture.grab():
+            count += 1
+    finally:
+        capture.release()
+    frames = read_sample(path, num_frames, video_length=count)
+    if frames is None:
+        raise ValueError(f"Cannot sample decodable frames: {path}")
+    return frames
 
 
 class UCF101Clips(Dataset):
