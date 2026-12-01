@@ -43,3 +43,12 @@ python train.py \
 С флагом `--three-seeds` скрипт последовательно запускает seed 42, 43 и 44, сохраняя результаты в `seed42/`, `seed43/` и `seed44/` внутри папки эксперимента. Все три запуска используют один seed разбиения и выбирают лучшие чекпойнты независимо.
 
 Задайте `TIMESFORMER_BOOTSTRAP_PYTHON`, если нужная версия Python доступна под другим именем. Задайте `TIMESFORMER_VENV`, если хотите использовать окружение в другой папке.
+
+## Эксперимент на 10 классах
+
+```bash
+./run_baseline10.sh /path/to/UCF-101 /path/to/ucfTrainTestlist runs/baseline-10
+```
+
+Этот запуск использует три сида (42, 43 и 44), по 10 эпох для головы и по 15 для головы с последним блоком.
+К пяти исходным классам добавлены CliffDiving, PlayingCello, PlayingViolin, Basketball и BasketballDunk.
