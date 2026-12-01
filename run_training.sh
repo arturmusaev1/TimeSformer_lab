@@ -2,8 +2,13 @@
 set -euo pipefail
 
 repo_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+three_seeds=false
+if [[ ${1:-} == --three-seeds ]]; then
+    three_seeds=true
+    shift
+fi
 if (( $# < 3 )); then
-    printf 'Usage: %s DATA_ROOT SPLIT_DIR OUTPUT_DIR [train.py options]\n' "$0" >&2
+    printf 'Usage: %s [--three-seeds] DATA_ROOT SPLIT_DIR OUTPUT_DIR [train.py options]\n' "$0" >&2
     exit 2
 fi
 
@@ -27,6 +32,14 @@ if [[ ! -x "$venv_dir/bin/python" ]]; then
 fi
 python="$venv_dir/bin/python"
 "$python" -m pip install -r "$repo_dir/requirements.txt"
-exec "$python" -u "$repo_dir/train.py" \
-    --data-root "$data_root" --split-dir "$split_dir" --output "$output_dir" \
-    --device cuda "$@"
+command=("$python" -u "$repo_dir/train.py" --data-root "$data_root" --split-dir "$split_dir" --device cuda)
+if ! "$three_seeds"; then
+    exec "${command[@]}" --output "$output_dir" "$@"
+fi
+
+mkdir -p -- "$(dirname -- "$output_dir")"
+mkdir -- "$output_dir"
+for seed in 42 43 44; do
+    printf 'Starting seed %s\n' "$seed"
+    "${command[@]}" "$@" --output "$output_dir/seed$seed" --seed "$seed"
+done

@@ -33,6 +33,7 @@ def parse_args():
     parser.add_argument("--fold", type=int, choices=(1, 2, 3), default=1)
     parser.add_argument("--val-fraction", type=float, default=0.2)
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--split-seed", type=int, default=42)
     parser.add_argument("--device", default="auto", help="auto, cpu, cuda or cuda:N")
     parser.add_argument("--batch-size", type=int, default=2)
     parser.add_argument("--workers", type=int, default=2)
@@ -49,8 +50,8 @@ def parse_args():
         parser.error("batch size and epoch counts must be positive, workers nonnegative")
     if not all(np.isfinite(lr) and lr > 0 for lr in (args.head_lr, args.finetune_lr)):
         parser.error("learning rates must be finite and positive")
-    if not 0 <= args.seed < 2**32:
-        parser.error("--seed must be between 0 and 2**32 - 1")
+    if not all(0 <= seed < 2**32 for seed in (args.seed, args.split_seed)):
+        parser.error("--seed and --split-seed must be between 0 and 2**32 - 1")
     return args
 
 
@@ -172,7 +173,7 @@ def main():
         raise RuntimeError("The requested CUDA device is unavailable")
 
     splits = make_splits(
-        args.data_root, args.split_dir, args.classes, args.fold, args.val_fraction, args.seed
+        args.data_root, args.split_dir, args.classes, args.fold, args.val_fraction, args.split_seed
     )
     args.output.mkdir(parents=True, exist_ok=False)
     write_json(args.output / "splits.json", {
